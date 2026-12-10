@@ -40,9 +40,44 @@ curl -fsSL https://www.mlreps.com/install.sh | sh
 brew install mlreps/tap/mlreps
 ```
 
-macOS and Linux, x64 and arm64. There is **no Windows build** — the merge guard is only measured on
-macOS and Linux — and no musl build, so Alpine is not covered; the npm package runs wherever Node 20
-runs, including both.
+macOS and Linux, x64 and arm64. There is **no Windows build** and no musl build, so Alpine is not
+covered; the npm package runs wherever Node 20 runs, including both — and on Windows, where the CLI and
+guard are measured in CI on every push.
+
+### What Linux needs
+
+The binary is Node's own Linux build, so it links what Node links:
+
+```
+libatomic.so.1   libc.so.6   libdl.so.2   libgcc_s.so.1   libm.so.6   libpthread.so.0   libstdc++.so.6
+```
+
+`readelf -d` prints an eighth entry, the dynamic loader — `ld-linux-x86-64.so.2` on x64 and
+`ld-linux-aarch64.so.1` on arm64. That one is **not a package**: it is glibc's own interpreter, it
+arrives with libc, and a machine without it cannot start the file at all. It is named here because the
+release workflow compares each build against all eight, per architecture.
+
+A full distribution image has all seven. A **slim or minimal image usually lacks `libatomic.so.1`**, and
+sometimes `libstdc++.so.6`:
+
+```sh
+sudo apt-get install -y libatomic1 libstdc++6     # Debian, Ubuntu
+sudo dnf install -y libatomic libstdc++           # Fedora, RHEL, Amazon Linux
+```
+
+The install script checks this for you: it runs `ldd` on the binary **before installing anything**, and if
+a library is missing it names it, prints the one command for your distribution, installs nothing and exits
+non-zero. It was added because a `debian:stable-slim` container verified the checksum, unpacked, installed,
+and then printed an empty version — the real reason, `error while loading shared libraries:
+libatomic.so.1`, was one line further down and the script never showed it.
+
+**musl (Alpine) is refused by name**, because a glibc binary there fails in the dynamic loader with a
+message that reads as if the file were missing.
+
+## Two commands you will use first
+
+- `mlreps setup` — connect this repository, or a folder of several, to MLReps.
+- `mlreps rotate` — replace this project's keys and revoke the old ones.
 
 ## What a release contains
 
@@ -79,12 +114,12 @@ corrupted or tampered download stops there rather than landing on your PATH.
 **What that proves, and what it does not.** It proves the bytes you received are the bytes this release
 published. It does not prove who built them: anybody who can write to this repository's releases could
 replace an archive and its `SHA256SUMS` together. Closing that needs a build attestation a stranger can
-check, and there is **no public build attestation to check** here yet — the build is attested, but the
-workflow that does it runs in the private repository, so the record is not readable to you and no
-command we could print would make it so.
+check, and there is **no public build attestation to check** here — and none is kept privately either.
+GitHub does not persist a provenance attestation for the repository this is built in, so there is
+nothing to read rather than something held back from you.
 Rather than print a verification step that fails for everybody who tries it, this page says plainly that
-checksums are what verification rests on today. If the build source becomes public, the attestation
-becomes checkable and this section will say so.
+checksums are what verification rests on today. If the build moves into this public repository, an
+attestation becomes possible and checkable, and this section will say so.
 
 **macOS builds are ad-hoc signed and not notarized.** That is a deliberate, stated choice. Ad-hoc
 signing is what lets the binary run at all on Apple silicon; it is not an Apple Developer ID and carries
